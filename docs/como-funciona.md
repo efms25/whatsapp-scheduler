@@ -65,7 +65,7 @@ Tabelas criadas em `src/db/migrate.ts`:
 | Tabela              | Papel                                                          |
 | ------------------- | -------------------------------------------------------------- |
 | `messages`          | Mensagens cadastradas (texto/imagem/áudio) — o "conteúdo"       |
-| `schedules`         | Regras de recorrência ligadas a uma mensagem (dias + horário)  |
+| `schedules`         | Regras de disparo ligadas a uma mensagem (dias + horário, ou data única) |
 | `execution_history` | Cada envio (agendado ou manual) com status e tentativas        |
 | `whatsapp_groups`   | Cache local dos grupos sincronizados do WhatsApp               |
 | `settings`          | Pares chave/valor (ex.: `scheduler.last_scan_at`)              |
@@ -74,7 +74,7 @@ Tabelas criadas em `src/db/migrate.ts`:
 ### Conceito central: mensagem ≠ agendamento
 
 - **Mensagem** (`messages`) é o conteúdo: título, texto/mídia, tipo (`TEXT`/`IMAGE`/`AUDIO`) e grupo de destino.
-- **Agendamento** (`schedules`) é a regra de *quando* enviar: dias da semana, horário, timezone, vigência (início/fim) e se está ativo.
+- **Agendamento** (`schedules`) é a regra de *quando* enviar: recorrente (dias da semana + horário + vigência) ou único (`schedule_type: "once"` com `run_date` + `execution_time`), além de timezone e se está ativo. Agendamentos únicos são desativados automaticamente depois do disparo.
 
 Uma mensagem pode ter **vários** agendamentos. Excluir uma mensagem com agendamentos ativos retorna `409` (é preciso `?force=true`).
 

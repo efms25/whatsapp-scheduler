@@ -55,6 +55,46 @@ describe('scheduler', () => {
     }
   })
 
+  it('dispara agendamento único e desativa após o envio', async () => {
+    const { ctx, provider, clock, close } = await createTestApp()
+
+    try {
+      const message = await createTextMessage(ctx)
+      const schedule = ctx.services.schedules.create({
+        message_id: message.id,
+        group_id: GROUP_ID,
+        schedule_type: 'once',
+        days_of_week: [],
+        run_date: '2026-11-23',
+        execution_time: '09:30',
+        timezone: 'America/Bahia',
+      })
+
+      await ctx.scheduler.tick() // primeira passada apenas marca o last_scan
+      assert.equal(ctx.services.executions.list({}).total, 0)
+
+      clock.set('2026-11-23T12:31:00.000Z') // 09:31 na America/Bahia, dentro do catch-up
+      await ctx.scheduler.tick()
+
+      const executions = ctx.services.executions.list({})
+      assert.equal(executions.total, 1)
+      assert.equal(executions.data[0]?.status, 'SENT')
+      assert.equal(executions.data[0]?.scheduled_for, '2026-11-23T12:30:00.000Z')
+      assert.equal(provider.sent.length, 1)
+
+      const view = ctx.services.schedules.list().find((item) => item.id === schedule.id)
+      assert.equal(view?.is_active, false)
+      assert.equal(view?.next_run_at, null)
+
+      await ctx.scheduler.tick()
+
+      assert.equal(ctx.services.executions.list({}).total, 1)
+      assert.equal(provider.sent.length, 1)
+    } finally {
+      await close()
+    }
+  })
+
   it('não duplica slot por causa do unique dedupe_key', async () => {
     const { ctx, close } = await createTestApp()
 

@@ -88,11 +88,21 @@ CREATE TABLE settings (
 );
 `
 
+const oneShotSql = `
+ALTER TABLE schedules ADD COLUMN schedule_type TEXT NOT NULL DEFAULT 'recurring' CHECK (schedule_type IN ('recurring', 'once'));
+ALTER TABLE schedules ADD COLUMN run_date TEXT CHECK (run_date IS NULL OR run_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]');
+`
+
 export const migrations: Migration[] = [
   {
     version: 1,
     name: 'init',
     sql: initSql,
+  },
+  {
+    version: 2,
+    name: 'one-shot-schedules',
+    sql: oneShotSql,
   },
 ]
 

@@ -1,9 +1,13 @@
+export type ScheduleType = 'recurring' | 'once'
+
 export interface Schedule {
   id: string
   message_id: string
   group_id: string
+  schedule_type: ScheduleType
   days_of_week: number[]
   execution_time: string
+  run_date: string | null
   start_date: string | null
   end_date: string | null
   timezone: string
@@ -15,8 +19,10 @@ export interface Schedule {
 export interface ScheduleInput {
   message_id: string
   group_id: string
+  schedule_type: ScheduleType
   days_of_week: number[]
   execution_time: string
+  run_date: string | null
   start_date: string | null
   end_date: string | null
   timezone: string
@@ -27,8 +33,10 @@ export interface ScheduleRow {
   id: string
   message_id: string
   group_id: string
+  schedule_type: ScheduleType
   days_of_week: string
   execution_time: string
+  run_date: string | null
   start_date: string | null
   end_date: string | null
   timezone: string
@@ -52,8 +60,10 @@ export function mapSchedule(row: ScheduleRow): Schedule {
     id: row.id,
     message_id: row.message_id,
     group_id: row.group_id,
+    schedule_type: row.schedule_type === 'once' ? 'once' : 'recurring',
     days_of_week: days,
     execution_time: row.execution_time,
+    run_date: row.run_date,
     start_date: row.start_date,
     end_date: row.end_date,
     timezone: row.timezone,

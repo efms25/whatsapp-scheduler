@@ -28,12 +28,16 @@ export const messageListSchema = z.object({
   total: z.number(),
 })
 
+export const scheduleTypeSchema = z.enum(['recurring', 'once'])
+
 export const scheduleSchema = z.object({
   id: z.string(),
   message_id: z.string(),
   group_id: z.string(),
+  schedule_type: scheduleTypeSchema,
   days_of_week: z.array(z.number()),
   execution_time: z.string(),
+  run_date: z.string().nullable(),
   start_date: z.string().nullable(),
   end_date: z.string().nullable(),
   timezone: z.string(),
@@ -104,8 +108,10 @@ export const upcomingExecutionSchema = z.object({
   message_id: z.string(),
   message_title: z.string(),
   group_id: z.string(),
+  schedule_type: scheduleTypeSchema,
   days_of_week: z.array(z.number()),
   execution_time: z.string(),
+  run_date: z.string().nullable(),
   timezone: z.string(),
   next_run_at: z.string(),
 })

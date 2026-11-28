@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { useEffect, useState } from 'react'
 
 import { GroupInput } from '../components/GroupInput'
+import { DatePicker, todayValue } from '../components/DatePicker'
 import { Icon } from '../components/icons'
 import {
   Alert,
@@ -16,10 +17,21 @@ import {
   Select,
   Spinner,
 } from '../components/ui'
-import { api, type Schedule, type SchedulePayload } from '../lib/api'
-import { WEEKDAY_LABELS, formatDateTime, formatDays, formatError } from '../lib/format'
+import { api, type Schedule, type SchedulePayload, type ScheduleType } from '../lib/api'
+import {
+  WEEKDAY_LABELS,
+  formatDateOnly,
+  formatDateTime,
+  formatDays,
+  formatError,
+} from '../lib/format'
 
 const DAYS = [1, 2, 3, 4, 5, 6, 7]
+
+const SCHEDULE_TYPES: Array<{ value: ScheduleType; label: string }> = [
+  { value: 'recurring', label: 'Recorrente' },
+  { value: 'once', label: 'Data única' },
+]
 
 export default function Schedules(): ReactNode {
   const queryClient = useQueryClient()
@@ -70,7 +82,7 @@ export default function Schedules(): ReactNode {
     <>
       <PageHeader
         title="Agendamentos"
-        description="Dias, horários e período de vigência de cada mensagem."
+        description="Datas únicas, dias da semana e horários de cada mensagem."
         action={
           <Button onClick={() => setEditor('new')}>
             <Icon name="plus" /> Novo agendamento
@@ -135,7 +147,9 @@ export default function Schedules(): ReactNode {
                   </div>
 
                   <p className="mt-2 text-sm text-slate-300">
-                    {formatDays(schedule.days_of_week)} às {schedule.execution_time}
+                    {schedule.schedule_type === 'once'
+                      ? `Data única: ${formatDateOnly(schedule.run_date)} às ${schedule.execution_time}`
+                      : `${formatDays(schedule.days_of_week)} às ${schedule.execution_time}`}
                   </p>
                   <p className="mt-1 text-xs text-slate-500">
                     {schedule.timezone} · Grupo: {schedule.group_id}
@@ -192,7 +206,9 @@ function ScheduleForm({
 
   const [messageId, setMessageId] = useState(schedule?.message_id ?? '')
   const [groupId, setGroupId] = useState(schedule?.group_id ?? '')
+  const [mode, setMode] = useState<ScheduleType>(schedule?.schedule_type ?? 'recurring')
   const [days, setDays] = useState<number[]>(schedule?.days_of_week ?? [1])
+  const [runDate, setRunDate] = useState(schedule?.run_date ?? '')
   const [time, setTime] = useState(schedule?.execution_time ?? '08:00')
   const [startDate, setStartDate] = useState(schedule?.start_date ?? '')
   const [endDate, setEndDate] = useState(schedule?.end_date ?? '')
@@ -247,23 +263,30 @@ function ScheduleForm({
       return
     }
 
-    if (days.length === 0) {
-      setLocalError('Selecione pelo menos um dia da semana.')
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
+      setLocalError('Horário inválido. Use HH:mm.')
       return
     }
 
-    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
-      setLocalError('Horário inválido. Use HH:mm.')
+    if (mode === 'once') {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(runDate)) {
+        setLocalError('Informe a data do disparo único.')
+        return
+      }
+    } else if (days.length === 0) {
+      setLocalError('Selecione pelo menos um dia da semana.')
       return
     }
 
     mutation.mutate({
       message_id: messageId,
       group_id: groupId.trim(),
-      days_of_week: [...days].sort((a, b) => a - b),
+      schedule_type: mode,
+      days_of_week: mode === 'once' ? [] : [...days].sort((a, b) => a - b),
       execution_time: time,
-      start_date: startDate || null,
-      end_date: endDate || null,
+      run_date: mode === 'once' ? runDate : null,
+      start_date: mode === 'recurring' ? startDate || null : null,
+      end_date: mode === 'recurring' ? endDate || null : null,
       timezone,
       is_active: isActive,
     })
@@ -298,23 +321,23 @@ function ScheduleForm({
           />
         </Field>
 
-        <Field label="Dias da semana" className="md:col-span-2">
+        <Field label="Tipo de agendamento">
           <div className="flex flex-wrap gap-2">
-            {DAYS.map((day) => {
-              const selected = days.includes(day)
+            {SCHEDULE_TYPES.map((option) => {
+              const selected = mode === option.value
 
               return (
                 <button
-                  key={day}
+                  key={option.value}
                   type="button"
-                  onClick={() => toggleDay(day)}
+                  onClick={() => setMode(option.value)}
                   className={`rounded-lg border px-3 py-1.5 text-sm transition ${
                     selected
                       ? 'border-emerald-500/40 bg-emerald-500/15 font-semibold text-emerald-300'
                       : 'border-slate-700 bg-slate-900 text-slate-400 hover:border-slate-600'
                   }`}
                 >
-                  {WEEKDAY_LABELS[day]}
+                  {option.label}
                 </button>
               )
             })}
@@ -325,21 +348,50 @@ function ScheduleForm({
           <Input type="time" value={time} onChange={(event) => setTime(event.target.value)} />
         </Field>
 
+        {mode === 'once' ? (
+          <Field label="Data do disparo" hint="Envio único nessa data">
+            <DatePicker value={runDate} onChange={setRunDate} min={todayValue()} />
+          </Field>
+        ) : (
+          <Field label="Dias da semana" className="md:col-span-2">
+            <div className="flex flex-wrap gap-2">
+              {DAYS.map((day) => {
+                const selected = days.includes(day)
+
+                return (
+                  <button
+                    key={day}
+                    type="button"
+                    onClick={() => toggleDay(day)}
+                    className={`rounded-lg border px-3 py-1.5 text-sm transition ${
+                      selected
+                        ? 'border-emerald-500/40 bg-emerald-500/15 font-semibold text-emerald-300'
+                        : 'border-slate-700 bg-slate-900 text-slate-400 hover:border-slate-600'
+                    }`}
+                  >
+                    {WEEKDAY_LABELS[day]}
+                  </button>
+                )
+              })}
+            </div>
+          </Field>
+        )}
+
         <Field label="Timezone" hint="IANA, ex.: America/Bahia">
           <Input value={timezone} onChange={(event) => setTimezone(event.target.value)} />
         </Field>
 
-        <Field label="Início (opcional)">
-          <Input
-            type="date"
-            value={startDate}
-            onChange={(event) => setStartDate(event.target.value)}
-          />
-        </Field>
+        {mode === 'recurring' ? (
+          <>
+            <Field label="Início (opcional)">
+              <DatePicker value={startDate} onChange={setStartDate} />
+            </Field>
 
-        <Field label="Fim (opcional)">
-          <Input type="date" value={endDate} onChange={(event) => setEndDate(event.target.value)} />
-        </Field>
+            <Field label="Fim (opcional)">
+              <DatePicker value={endDate} onChange={setEndDate} />
+            </Field>
+          </>
+        ) : null}
 
         <label className="flex items-center gap-2 text-sm text-slate-300 md:col-span-2">
           <input

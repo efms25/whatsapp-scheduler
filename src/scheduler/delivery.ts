@@ -57,9 +57,26 @@ export function createDeliveryService(deps: DeliveryServiceDeps): DeliveryServic
 
       const execution = deps.executions.findById(executionId) ?? existing
 
+      // Agendamento único: desativado após o desfecho final (envio ou falha definitiva).
+      let oneShotScheduleId: string | null = null
+
+      const deactivateOnce = (): void => {
+        if (!oneShotScheduleId) return
+
+        if (deps.schedules.toggle(oneShotScheduleId, false)) {
+          logger.info(
+            { schedule_id: oneShotScheduleId },
+            'one-shot schedule deactivated after delivery',
+          )
+        }
+
+        oneShotScheduleId = null
+      }
+
       const fail = (message: string): Execution => {
         deps.executions.markFailed(executionId, message, deps.clock.now().toISOString())
         logger.warn({ execution_id: executionId, error: message, mode }, 'message delivery failed')
+        deactivateOnce()
         return deps.executions.findById(executionId) ?? execution
       }
 
@@ -105,6 +122,10 @@ export function createDeliveryService(deps: DeliveryServiceDeps): DeliveryServic
         if (!schedule.is_active) {
           return fail('Schedule is disabled')
         }
+
+        if (schedule.schedule_type === 'once') {
+          oneShotScheduleId = schedule.id
+        }
       }
 
       if (execution.execution_type === 'SCHEDULED' && !message.is_active) {
@@ -142,6 +163,7 @@ export function createDeliveryService(deps: DeliveryServiceDeps): DeliveryServic
 
         const sentAt = deps.clock.now().toISOString()
         deps.executions.markSent(executionId, result.message_id, sentAt)
+        deactivateOnce()
 
         logger.info(
           { execution_id: executionId, whatsapp_message_id: result.message_id, mode },

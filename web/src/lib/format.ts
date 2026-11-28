@@ -29,6 +29,14 @@ export function formatDays(days: number[]): string {
     .join(', ')
 }
 
+export function formatDateOnly(date: string | null): string {
+  if (!date) return '—'
+
+  const [year, month, day] = date.split('-')
+
+  return year && month && day ? `${day}/${month}/${year}` : date
+}
+
 export function formatUptime(seconds: number): string {
   const hours = Math.floor(seconds / 3600)
   const minutes = Math.floor((seconds % 3600) / 60)

@@ -3,6 +3,7 @@ import type { ExecutionsRepository } from '../executions/executions.repository.j
 import type { Execution } from '../executions/executions.types.js'
 import type { MessagesRepository } from '../messages/messages.repository.js'
 import type { SchedulesRepository } from '../schedules/schedules.repository.js'
+import type { Schedule } from '../schedules/schedules.types.js'
 import type { WhatsAppProvider, WhatsAppStatus } from '../whatsapp/whatsapp.port.js'
 import { nextOccurrence } from '../../scheduler/occurrences.js'
 
@@ -11,8 +12,10 @@ export interface UpcomingExecution {
   message_id: string
   message_title: string
   group_id: string
+  schedule_type: Schedule['schedule_type']
   days_of_week: number[]
   execution_time: string
+  run_date: string | null
   timezone: string
   next_run_at: string
 }
@@ -64,8 +67,10 @@ export function createDashboardService(deps: DashboardServiceDeps) {
             message_id: schedule.message_id,
             message_title: schedule.message_title,
             group_id: schedule.group_id,
+            schedule_type: schedule.schedule_type,
             days_of_week: schedule.days_of_week,
             execution_time: schedule.execution_time,
+            run_date: schedule.run_date,
             timezone: schedule.timezone,
             next_run_at: next.toISOString(),
           }

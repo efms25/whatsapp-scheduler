@@ -3,6 +3,7 @@ export type ExecutionStatus = 'PENDING' | 'PROCESSING' | 'SENT' | 'FAILED'
 export type ExecutionType = 'SCHEDULED' | 'MANUAL'
 export type DeliveryStatus = 'UNKNOWN' | 'DELIVERED' | 'READ'
 export type ConnectionState = 'idle' | 'connecting' | 'qr' | 'connected' | 'logged_out' | 'error'
+export type ScheduleType = 'recurring' | 'once'
 
 export interface Message {
   id: string
@@ -22,8 +23,10 @@ export interface Schedule {
   id: string
   message_id: string
   group_id: string
+  schedule_type: ScheduleType
   days_of_week: number[]
   execution_time: string
+  run_date: string | null
   start_date: string | null
   end_date: string | null
   timezone: string
@@ -74,8 +77,10 @@ export interface UpcomingExecution {
   message_id: string
   message_title: string
   group_id: string
+  schedule_type: ScheduleType
   days_of_week: number[]
   execution_time: string
+  run_date: string | null
   timezone: string
   next_run_at: string
 }
@@ -229,8 +234,10 @@ export const api = {
 export interface SchedulePayload {
   message_id: string
   group_id: string
+  schedule_type: ScheduleType
   days_of_week: number[]
   execution_time: string
+  run_date?: string | null
   start_date?: string | null
   end_date?: string | null
   timezone?: string

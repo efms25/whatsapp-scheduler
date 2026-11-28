@@ -213,6 +213,7 @@ Semântica de criação de mensagem:
 - `TEXT`: JSON (`Content-Type: application/json`) com `title`, `content`, `message_type`, `group_id`, `is_active`.
 - `IMAGE`/`AUDIO`: `multipart/form-data` com os mesmos campos e o arquivo no campo `file` (obrigatório quando não existe mídia).
 - `days_of_week` usa ISO: `1` = segunda … `7` = domingo; `execution_time` é `HH:mm` no timezone do agendamento.
+- Agendamento único: envie `schedule_type: "once"` com `run_date` (`YYYY-MM-DD`) em vez dos dias da semana. Dispara uma única vez em `run_date` + `execution_time` e é desativado automaticamente após o envio (ou falha definitiva).
 - O envio manual (`POST /send`) responde `200` com a execução registrada; confira `status` (`SENT`/`FAILED`) e `error_message` no corpo. Ele nunca altera os schedules.
 
 Exemplo:

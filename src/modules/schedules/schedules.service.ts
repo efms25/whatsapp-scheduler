@@ -6,13 +6,15 @@ import { isGroupId } from '../../lib/whatsapp-id.js'
 import { nextOccurrence } from '../../scheduler/occurrences.js'
 import type { MessagesRepository } from '../messages/messages.repository.js'
 import type { SchedulesRepository } from './schedules.repository.js'
-import type { Schedule, ScheduleInput } from './schedules.types.js'
+import type { Schedule, ScheduleInput, ScheduleType } from './schedules.types.js'
 
 export interface SchedulePayload {
   message_id: string
   group_id: string
-  days_of_week: number[]
+  schedule_type?: ScheduleType
+  days_of_week?: number[]
   execution_time: string
+  run_date?: string | null
   start_date?: string | null
   end_date?: string | null
   timezone?: string
@@ -63,7 +65,7 @@ export function createSchedulesService(deps: SchedulesServiceDeps) {
     return view(schedule, message.title)
   }
 
-  function validate(input: ScheduleInput): void {
+  function validate(input: ScheduleInput, previous?: Schedule): void {
     const message = deps.messages.findById(input.message_id)
 
     if (!message) {
@@ -74,14 +76,10 @@ export function createSchedulesService(deps: SchedulesServiceDeps) {
       throw new ValidationError('group_id must be a valid WhatsApp group id (e.g. 123456-789@g.us)')
     }
 
-    const days = [...new Set(input.days_of_week)]
-
-    if (days.length === 0) {
-      throw new ValidationError('days_of_week must contain at least one day')
-    }
-
-    if (days.some((day) => !Number.isInteger(day) || day < 1 || day > 7)) {
-      throw new ValidationError('days_of_week must use ISO weekdays (1=Monday ... 7=Sunday)')
+    if (input.schedule_type === 'once') {
+      validateOneShot(input, previous)
+    } else {
+      validateDays(input.days_of_week)
     }
 
     if (!TIME_PATTERN.test(input.execution_time)) {
@@ -117,6 +115,42 @@ export function createSchedulesService(deps: SchedulesServiceDeps) {
     }
   }
 
+  function validateDays(days: number[]): void {
+    const unique = [...new Set(days)]
+
+    if (unique.length === 0) {
+      throw new ValidationError('days_of_week must contain at least one day')
+    }
+
+    if (unique.some((day) => !Number.isInteger(day) || day < 1 || day > 7)) {
+      throw new ValidationError('days_of_week must use ISO weekdays (1=Monday ... 7=Sunday)')
+    }
+  }
+
+  function validateOneShot(input: ScheduleInput, previous?: Schedule): void {
+    if (!input.run_date || !DATE_PATTERN.test(input.run_date)) {
+      throw new ValidationError('run_date is required for one-shot schedules (YYYY-MM-DD)')
+    }
+
+    const parsed = DateTime.fromISO(input.run_date, { zone: input.timezone })
+
+    if (!parsed.isValid) {
+      throw new ValidationError('run_date is not a valid date')
+    }
+
+    // Só exige data futura quando o instante do disparo mudou (criação ou edição).
+    const momentChanged =
+      !previous ||
+      previous.schedule_type !== input.schedule_type ||
+      previous.run_date !== input.run_date ||
+      previous.execution_time !== input.execution_time ||
+      previous.timezone !== input.timezone
+
+    if (momentChanged && !nextOccurrence(input, deps.clock.now())) {
+      throw new ValidationError('run_date and execution_time must be in the future')
+    }
+  }
+
   return {
     list(): ScheduleView[] {
       return deps.schedules.list().map((schedule) => view(schedule, schedule.message_title))
@@ -125,13 +159,19 @@ export function createSchedulesService(deps: SchedulesServiceDeps) {
     get: getView,
 
     create(payload: SchedulePayload): ScheduleView {
+      const scheduleType = payload.schedule_type ?? 'recurring'
       const input: ScheduleInput = {
         message_id: payload.message_id,
         group_id: payload.group_id,
-        days_of_week: [...new Set(payload.days_of_week)].sort((a, b) => a - b),
+        schedule_type: scheduleType,
+        days_of_week:
+          scheduleType === 'once'
+            ? []
+            : [...new Set(payload.days_of_week ?? [])].sort((a, b) => a - b),
         execution_time: payload.execution_time,
-        start_date: payload.start_date ?? null,
-        end_date: payload.end_date ?? null,
+        run_date: scheduleType === 'once' ? (payload.run_date ?? null) : null,
+        start_date: scheduleType === 'once' ? null : (payload.start_date ?? null),
+        end_date: scheduleType === 'once' ? null : (payload.end_date ?? null),
         timezone: payload.timezone ?? deps.defaultTimezone,
         is_active: payload.is_active ?? true,
       }
@@ -146,21 +186,42 @@ export function createSchedulesService(deps: SchedulesServiceDeps) {
 
     update(id: string, payload: Partial<SchedulePayload>): ScheduleView {
       const current = get(id)
+      const scheduleType = payload.schedule_type ?? current.schedule_type
 
       const input: ScheduleInput = {
         message_id: payload.message_id ?? current.message_id,
         group_id: payload.group_id ?? current.group_id,
-        days_of_week: payload.days_of_week
-          ? [...new Set(payload.days_of_week)].sort((a, b) => a - b)
-          : current.days_of_week,
+        schedule_type: scheduleType,
+        days_of_week:
+          scheduleType === 'once'
+            ? []
+            : payload.days_of_week
+              ? [...new Set(payload.days_of_week)].sort((a, b) => a - b)
+              : current.days_of_week,
         execution_time: payload.execution_time ?? current.execution_time,
-        start_date: payload.start_date !== undefined ? payload.start_date : current.start_date,
-        end_date: payload.end_date !== undefined ? payload.end_date : current.end_date,
+        run_date:
+          scheduleType === 'once'
+            ? payload.run_date !== undefined
+              ? payload.run_date
+              : current.run_date
+            : null,
+        start_date:
+          scheduleType === 'once'
+            ? null
+            : payload.start_date !== undefined
+              ? payload.start_date
+              : current.start_date,
+        end_date:
+          scheduleType === 'once'
+            ? null
+            : payload.end_date !== undefined
+              ? payload.end_date
+              : current.end_date,
         timezone: payload.timezone ?? current.timezone,
         is_active: payload.is_active ?? current.is_active,
       }
 
-      validate(input)
+      validate(input, current)
 
       const updated = deps.schedules.update(id, input)
 

@@ -39,19 +39,21 @@ export function createSchedulesRepository(db: DB) {
   `)
   const insert = db.prepare(`
     INSERT INTO schedules (
-      id, message_id, group_id, days_of_week, execution_time, start_date,
-      end_date, timezone, is_active, created_at, updated_at
+      id, message_id, group_id, schedule_type, days_of_week, execution_time, run_date,
+      start_date, end_date, timezone, is_active, created_at, updated_at
     ) VALUES (
-      @id, @message_id, @group_id, @days_of_week, @execution_time, @start_date,
-      @end_date, @timezone, @is_active, @created_at, @updated_at
+      @id, @message_id, @group_id, @schedule_type, @days_of_week, @execution_time, @run_date,
+      @start_date, @end_date, @timezone, @is_active, @created_at, @updated_at
     )
   `)
   const update = db.prepare(`
     UPDATE schedules SET
       message_id = @message_id,
       group_id = @group_id,
+      schedule_type = @schedule_type,
       days_of_week = @days_of_week,
       execution_time = @execution_time,
+      run_date = @run_date,
       start_date = @start_date,
       end_date = @end_date,
       timezone = @timezone,
@@ -92,8 +94,10 @@ export function createSchedulesRepository(db: DB) {
       id: schedule.id,
       message_id: schedule.message_id,
       group_id: schedule.group_id,
+      schedule_type: schedule.schedule_type,
       days_of_week: JSON.stringify(schedule.days_of_week),
       execution_time: schedule.execution_time,
+      run_date: schedule.run_date,
       start_date: schedule.start_date,
       end_date: schedule.end_date,
       timezone: schedule.timezone,
