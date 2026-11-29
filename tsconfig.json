@@ -6,7 +6,7 @@
     "moduleResolution": "NodeNext",
     "rootDir": ".",
     "outDir": "dist",
-    "types": ["node"],
+    "types": ["node", "better-sqlite3", "luxon", "qrcode"],
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "noImplicitOverride": true,
