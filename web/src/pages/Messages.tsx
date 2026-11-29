@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 
 import { GroupInput } from '../components/GroupInput'
 import { Icon } from '../components/icons'
@@ -27,10 +28,27 @@ interface Feedback {
 
 export default function Messages(): ReactNode {
   const queryClient = useQueryClient()
+  const [searchParams, setSearchParams] = useSearchParams()
   const [editor, setEditor] = useState<Message | 'new' | null>(null)
   const [feedback, setFeedback] = useState<Feedback | null>(null)
+  const [pendingGroup, setPendingGroup] = useState('')
 
   const messages = useQuery({ queryKey: ['messages'], queryFn: () => api.messages.list() })
+
+  // Permite chegar aqui via /messages?group=<id>&new=1 (atalho dos grupos nas Configurações).
+  useEffect(() => {
+    const group = searchParams.get('group')
+    if (!group || searchParams.get('new') !== '1') return
+
+    setPendingGroup(group)
+    setEditor('new')
+    setSearchParams({}, { replace: true })
+  }, [searchParams, setSearchParams])
+
+  function closeEditor(): void {
+    setEditor(null)
+    setPendingGroup('')
+  }
 
   const sendNow = useMutation({
     mutationFn: (message: Message) => api.messages.send(message.id),
@@ -124,9 +142,10 @@ export default function Messages(): ReactNode {
         <div className="mb-6">
           <MessageForm
             message={editor === 'new' ? undefined : editor}
-            onClose={() => setEditor(null)}
+            initialGroupId={editor === 'new' ? pendingGroup : undefined}
+            onClose={closeEditor}
             onSaved={(message) => {
-              setEditor(null)
+              closeEditor()
               setFeedback({
                 tone: 'emerald',
                 text: `Mensagem "${message.title}" salva.`,
@@ -212,17 +231,19 @@ export default function Messages(): ReactNode {
 
 function MessageForm({
   message,
+  initialGroupId,
   onClose,
   onSaved,
 }: {
   message?: Message
+  initialGroupId?: string
   onClose: () => void
   onSaved: (message: Message) => void
 }): ReactNode {
   const queryClient = useQueryClient()
   const [title, setTitle] = useState(message?.title ?? '')
   const [type, setType] = useState<MessageType>(message?.message_type ?? 'TEXT')
-  const [groupId, setGroupId] = useState(message?.group_id ?? '')
+  const [groupId, setGroupId] = useState(message?.group_id ?? initialGroupId ?? '')
   const [content, setContent] = useState(message?.content ?? '')
   const [isActive, setIsActive] = useState(message?.is_active ?? true)
   const [file, setFile] = useState<File | null>(null)

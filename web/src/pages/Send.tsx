@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 
 import { GroupInput } from '../components/GroupInput'
 import { ExecutionBadge } from '../components/status'
@@ -19,10 +20,14 @@ import { formatDateTime } from '../lib/format'
 
 export default function Send(): ReactNode {
   const queryClient = useQueryClient()
+  const [searchParams] = useSearchParams()
   const messages = useQuery({ queryKey: ['messages'], queryFn: () => api.messages.list() })
   const [selectedId, setSelectedId] = useState('')
   const [groupId, setGroupId] = useState('')
   const [result, setResult] = useState<Execution | null>(null)
+
+  // Grupo vindo de /send?group=<id> (atalho dos grupos nas Configurações) tem precedência inicial.
+  const pendingGroupRef = useRef<string | null>(searchParams.get('group'))
 
   const list = messages.data?.data ?? []
   const selected: Message | undefined = list.find((message) => message.id === selectedId) ?? list[0]
@@ -34,7 +39,12 @@ export default function Send(): ReactNode {
   }, [list, selectedId])
 
   useEffect(() => {
-    setGroupId(selected?.group_id ?? '')
+    if (!selected) return
+
+    const pending = pendingGroupRef.current
+    pendingGroupRef.current = null
+
+    setGroupId(pending ?? selected.group_id)
     setResult(null)
   }, [selected?.id])
 

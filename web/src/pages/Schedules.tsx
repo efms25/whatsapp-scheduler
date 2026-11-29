@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 
 import { GroupInput } from '../components/GroupInput'
 import { DatePicker, todayValue } from '../components/DatePicker'
@@ -35,11 +36,28 @@ const SCHEDULE_TYPES: Array<{ value: ScheduleType; label: string }> = [
 
 export default function Schedules(): ReactNode {
   const queryClient = useQueryClient()
+  const [searchParams, setSearchParams] = useSearchParams()
   const [editor, setEditor] = useState<Schedule | 'new' | null>(null)
   const [feedback, setFeedback] = useState<{ tone: 'emerald' | 'rose'; text: string } | null>(null)
+  const [pendingGroup, setPendingGroup] = useState('')
 
   const schedules = useQuery({ queryKey: ['schedules'], queryFn: () => api.schedules.list() })
   const system = useQuery({ queryKey: ['system'], queryFn: api.systemInfo })
+
+  // Permite chegar aqui via /schedules?group=<id>&new=1 (atalho dos grupos nas Configurações).
+  useEffect(() => {
+    const group = searchParams.get('group')
+    if (!group || searchParams.get('new') !== '1') return
+
+    setPendingGroup(group)
+    setEditor('new')
+    setSearchParams({}, { replace: true })
+  }, [searchParams, setSearchParams])
+
+  function closeEditor(): void {
+    setEditor(null)
+    setPendingGroup('')
+  }
 
   const toggle = useMutation({
     mutationFn: (schedule: Schedule) => api.schedules.toggle(schedule.id, !schedule.is_active),
@@ -113,9 +131,10 @@ export default function Schedules(): ReactNode {
           <ScheduleForm
             schedule={editor === 'new' ? undefined : editor}
             defaultTimezone={timezone}
-            onClose={() => setEditor(null)}
+            initialGroupId={editor === 'new' ? pendingGroup : undefined}
+            onClose={closeEditor}
             onSaved={() => {
-              setEditor(null)
+              closeEditor()
               setFeedback({ tone: 'emerald', text: 'Agendamento salvo.' })
             }}
           />
@@ -193,11 +212,13 @@ export default function Schedules(): ReactNode {
 function ScheduleForm({
   schedule,
   defaultTimezone,
+  initialGroupId,
   onClose,
   onSaved,
 }: {
   schedule?: Schedule
   defaultTimezone: string
+  initialGroupId?: string
   onClose: () => void
   onSaved: () => void
 }): ReactNode {
@@ -205,7 +226,7 @@ function ScheduleForm({
   const messages = useQuery({ queryKey: ['messages'], queryFn: () => api.messages.list() })
 
   const [messageId, setMessageId] = useState(schedule?.message_id ?? '')
-  const [groupId, setGroupId] = useState(schedule?.group_id ?? '')
+  const [groupId, setGroupId] = useState(schedule?.group_id ?? initialGroupId ?? '')
   const [mode, setMode] = useState<ScheduleType>(schedule?.schedule_type ?? 'recurring')
   const [days, setDays] = useState<number[]>(schedule?.days_of_week ?? [1])
   const [runDate, setRunDate] = useState(schedule?.run_date ?? '')

@@ -4,6 +4,7 @@ import { useState } from 'react'
 
 import { ConnectionBadge } from '../components/status'
 import { Icon } from '../components/icons'
+import { GroupActionsButton } from '../components/GroupActionsButton'
 import { Alert, Badge, Button, Card, EmptyState, Input, PageHeader, Spinner } from '../components/ui'
 import { api } from '../lib/api'
 import { formatDateTime, formatError, formatUptime } from '../lib/format'
@@ -244,7 +245,10 @@ export default function Settings(): ReactNode {
                         <p className="truncate text-sm text-slate-200">{group.subject}</p>
                         <p className="truncate text-xs text-slate-500">{group.id}</p>
                       </div>
-                      <Badge tone="slate">{group.participants_count} membros</Badge>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <Badge tone="slate">{group.participants_count} membros</Badge>
+                        <GroupActionsButton groupId={group.id} groupSubject={group.subject} />
+                      </div>
                     </li>
                   ))}
                 </ul>

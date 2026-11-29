@@ -84,13 +84,16 @@ const paths: Record<string, ReactNode> = {
       <path d="M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5" />
     </>
   ),
+  zap: <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z" />,
 }
+
+export type IconName = keyof typeof paths
 
 export function Icon({
   name,
   className = 'h-4 w-4',
 }: {
-  name: keyof typeof paths
+  name: IconName
   className?: string
 }): ReactNode {
   return (
