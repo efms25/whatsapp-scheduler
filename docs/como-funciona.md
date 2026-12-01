@@ -196,6 +196,17 @@ storage/                     # criado em runtime: db/, media/, auth/ (gitignored
 
 ---
 
+## 9. Resiliência da conexão WhatsApp
+
+- **Keepalive:** o Baileys envia pings a cada 30 s e, se o servidor ficar sem responder por ~35 s, encerra o socket com `connectionLost`.
+- **Reconexão automática:** o provider agenda novas tentativas com backoff (2 s → 5 s → 15 s → 30 s → 60 s) sempre que a conexão fecha por queda de rede/timeout.
+- **Watchdog do provider:** a cada 60 s, se o status está `connected` mas o WebSocket está fechado, força uma reconexão (defesa em profundidade).
+- **Casos que exigem ação manual:** `logged_out`/`badSession` (sessão revogada no celular) e `connectionReplaced` (outra sessão WhatsApp Web no mesmo número) param e pedem novo QR/Reconectar. Ambos são logados em nível `warn`.
+
+> A persistência da sessão também depende do celular principal: se ele ficar offline por muito tempo, o WhatsApp pode desvincular os dispositivos conectados.
+
+---
+
 ## Para continuar
 
 - **[Como usar o sistema](./como-usar.md)** — guia prático da interface.

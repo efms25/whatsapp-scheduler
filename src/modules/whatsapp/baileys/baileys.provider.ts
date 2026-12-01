@@ -29,6 +29,7 @@ import {
 const RECONNECT_DELAYS_MS = [2_000, 5_000, 15_000, 30_000, 60_000]
 const GROUPS_CACHE_TTL_MS = 60_000
 const GROUP_METADATA_TTL_MS = 5 * 60_000
+const WATCHDOG_INTERVAL_MS = 60_000
 
 interface CachedGroupMetadata {
   metadata: GroupMetadata
@@ -53,6 +54,7 @@ export function createBaileysProvider(options: BaileysProviderOptions): WhatsApp
   let reconnectAttempt = 0
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null
   let qrDataUrl: string | null = null
+  let watchdogTimer: ReturnType<typeof setInterval> | null = null
 
   let status: WhatsAppStatus = {
     state: 'idle',
@@ -94,6 +96,34 @@ export function createBaileysProvider(options: BaileysProviderOptions): WhatsApp
     if (reconnectTimer) {
       clearTimeout(reconnectTimer)
       reconnectTimer = null
+    }
+  }
+
+  // Defesa em profundidade: o próprio Baileys já encerra o socket quando o
+  // servidor fica sem responder (keepalive de 30s). Este watchdog cobre o caso
+  // em que o status permanece 'connected' com o WebSocket já fechado.
+  function startWatchdog(): void {
+    if (watchdogTimer) return
+
+    watchdogTimer = setInterval(() => {
+      if (stopped) return
+
+      const current = sock
+      if (!current || status.state !== 'connected') return
+
+      if (shouldForceReconnect({ state: status.state, isSocketOpen: current.ws.isOpen })) {
+        logger.warn('WhatsApp socket closed while status is connected; forcing reconnect')
+        void reconnect()
+      }
+    }, WATCHDOG_INTERVAL_MS)
+
+    watchdogTimer.unref?.()
+  }
+
+  function stopWatchdog(): void {
+    if (watchdogTimer) {
+      clearInterval(watchdogTimer)
+      watchdogTimer = null
     }
   }
 
@@ -155,6 +185,7 @@ export function createBaileysProvider(options: BaileysProviderOptions): WhatsApp
         })
 
         sock = socket
+        startWatchdog()
         setStatus({ state: 'connecting', last_error: null, phone_number: null })
 
         socket.ev.on('creds.update', saveCreds)
@@ -257,6 +288,10 @@ export function createBaileysProvider(options: BaileysProviderOptions): WhatsApp
         update.lastDisconnect?.error?.message ?? 'WhatsApp connection closed unexpectedly'
 
       if (statusCode === DisconnectReason.loggedOut || statusCode === DisconnectReason.badSession) {
+        logger.warn(
+          { statusCode },
+          'WhatsApp session ended (logged out or bad session); manual reconnect required',
+        )
         setStatus({
           state: 'logged_out',
           connected_at: null,
@@ -266,6 +301,10 @@ export function createBaileysProvider(options: BaileysProviderOptions): WhatsApp
       }
 
       if (statusCode === DisconnectReason.connectionReplaced) {
+        logger.warn(
+          { statusCode },
+          'WhatsApp connection replaced by another session; manual action required',
+        )
         setStatus({
           state: 'error',
           connected_at: null,
@@ -280,6 +319,7 @@ export function createBaileysProvider(options: BaileysProviderOptions): WhatsApp
         return
       }
 
+      logger.warn({ statusCode, reason }, 'WhatsApp connection closed; scheduling reconnect')
       setStatus({ state: 'connecting', connected_at: null, last_error: reason })
       scheduleReconnect()
     }
@@ -413,6 +453,7 @@ export function createBaileysProvider(options: BaileysProviderOptions): WhatsApp
   async function stop(): Promise<void> {
     stopped = true
     clearReconnectTimer()
+    stopWatchdog()
 
     const current = sock
     sock = null
@@ -442,6 +483,13 @@ export function createBaileysProvider(options: BaileysProviderOptions): WhatsApp
       return () => deliveryListeners.delete(listener)
     },
   }
+}
+
+export function shouldForceReconnect(params: {
+  state: WhatsAppStatus['state']
+  isSocketOpen: boolean | undefined
+}): boolean {
+  return params.state === 'connected' && params.isSocketOpen === false
 }
 
 function mapAudioMimeType(mimeType: string): string {
