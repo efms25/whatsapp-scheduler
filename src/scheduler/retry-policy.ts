@@ -1,4 +1,10 @@
-export const RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000]
+export const RETRY_DELAYS_MS = [
+  60_000, // 1 min
+  5 * 60_000, // 5 min
+  15 * 60_000, // 15 min
+  30 * 60_000, // 30 min
+  60 * 60_000, // 1 h
+]
 
 export function canRetry(attemptCount: number, maxAttempts: number): boolean {
   return attemptCount < maxAttempts

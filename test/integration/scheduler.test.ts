@@ -117,7 +117,7 @@ describe('scheduler', () => {
     }
   })
 
-  it('reagenda quando o WhatsApp está desconectado e envia depois', async () => {
+  it('mantém PENDING sem consumir tentativa quando o WhatsApp está desconectado e envia depois', async () => {
     const { ctx, provider, clock, close } = await createTestApp()
 
     try {
@@ -133,8 +133,8 @@ describe('scheduler', () => {
       const pending = ctx.services.executions.list({})
       assert.equal(pending.total, 1)
       assert.equal(pending.data[0]?.status, 'PENDING')
-      assert.equal(pending.data[0]?.attempt_count, 1)
-      assert.ok(pending.data[0]?.next_attempt_at)
+      assert.equal(pending.data[0]?.attempt_count, 0)
+      assert.equal(pending.data[0]?.next_attempt_at, null)
       assert.equal(provider.sent.length, 0)
 
       clock.advance(2 * 60_000)

@@ -115,9 +115,10 @@ Loop próprio, sem dependência de cron externo. A cada `SCHEDULER_TICK_SECONDS`
 
 ### Política de retry
 
-Definida em `scheduler/retry-policy.ts` — delais de **1 min, 5 min, 15 min**, limitado a `SCHEDULER_MAX_ATTEMPTS` (padrão 3).
+Definida em `scheduler/retry-policy.ts` — delais de **1 min, 5 min, 15 min, 30 min, 1 h** (`SCHEDULER_RETRY_DELAYS_SECONDS`), limitado a `SCHEDULER_MAX_ATTEMPTS` (padrão 3). Com o padrão 3, apenas os dois primeiros delays são aplicados; aumente para `5` para aproveitar a janela completa de ~2 h.
 
-- **Repete** apenas falhas comprovadamente anteriores ao envio (ex.: WhatsApp desconectado).
+- **Enquanto o WhatsApp está desconectado, o scheduler não despacha**: as execuções permanecem `PENDING` e **não consomem tentativa**, sendo enviadas quando a conexão voltar.
+- **Repete** apenas falhas comprovadamente anteriores ao envio (ex.: `not_connected`).
 - **Não repete** timeout ou erro *após* `sendMessage` — isso é **entrega incerta** e repetirria arriscaria mensagem duplicada.
 
 > `SENT` significa que a API do WhatsApp **aceitou** a mensagem. Confirmação de entrega/leitura (`delivery_status`) é best-effort.
@@ -202,6 +203,7 @@ storage/                     # criado em runtime: db/, media/, auth/ (gitignored
 - **Reconexão automática:** o provider agenda novas tentativas com backoff (2 s → 5 s → 15 s → 30 s → 60 s) sempre que a conexão fecha por queda de rede/timeout.
 - **Watchdog do provider:** a cada 60 s, se o status está `connected` mas o WebSocket está fechado, força uma reconexão (defesa em profundidade).
 - **Casos que exigem ação manual:** `logged_out`/`badSession` (sessão revogada no celular) e `connectionReplaced` (outra sessão WhatsApp Web no mesmo número) param e pedem novo QR/Reconectar. Ambos são logados em nível `warn`.
+- **Notificação opcional:** com `NOTIFY_WEBHOOK_URL` e/ou `NOTIFY_TELEGRAM_BOT_TOKEN` + `NOTIFY_TELEGRAM_CHAT_ID`, o app envia um alerta (webhook POST e/ou mensagem no Telegram) nas transições `connected`, `logged_out` e `error`.
 
 > A persistência da sessão também depende do celular principal: se ele ficar offline por muito tempo, o WhatsApp pode desvincular os dispositivos conectados.
 

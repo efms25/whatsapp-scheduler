@@ -37,6 +37,23 @@ export const envSchema = z.object({
   SCHEDULER_TICK_SECONDS: z.coerce.number().int().min(5).max(3600).default(30),
   SCHEDULER_CATCHUP_MINUTES: z.coerce.number().int().min(0).max(10_080).default(60),
   SCHEDULER_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(3),
+  SCHEDULER_RETRY_DELAYS_SECONDS: z
+    .string()
+    .min(1)
+    .default('60,300,900,1800,3600')
+    .transform((value) => value.split(',').map((part) => Number(part.trim())))
+    .refine(
+      (values) =>
+        values.length > 0 && values.every((value) => Number.isInteger(value) && value > 0),
+      'must be a comma-separated list of positive integers',
+    )
+    .transform((values) => values.map((value) => value * 1000)),
+
+  // Notificação de desconexão do WhatsApp (opcional)
+  NOTIFY_WEBHOOK_URL: z.string().url().optional(),
+  NOTIFY_WEBHOOK_TOKEN: z.string().min(1).optional(),
+  NOTIFY_TELEGRAM_BOT_TOKEN: z.string().min(1).optional(),
+  NOTIFY_TELEGRAM_CHAT_ID: z.string().min(1).optional(),
 
   WEB_DIST_PATH: z.string().min(1).default('./web/dist'),
 })

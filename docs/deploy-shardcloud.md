@@ -92,6 +92,11 @@ O disco persistente da plataforma é `/app`. Fixar caminhos absolutos evita surp
 | `SCHEDULER_TICK_SECONDS`  | `30`              | Intervalo do loop do scheduler                     |
 | `SCHEDULER_CATCHUP_MINUTES`| `60`             | Janela de recuperação após downtime                |
 | `SCHEDULER_MAX_ATTEMPTS`  | `3`               | Tentativas para falhas seguras                     |
+| `SCHEDULER_RETRY_DELAYS_SECONDS` | `60,300,900,1800,3600` | Delays entre tentativas (segundos)         |
+| `NOTIFY_WEBHOOK_URL`      | —                 | Webhook avisado quando o WhatsApp desconecta        |
+| `NOTIFY_WEBHOOK_TOKEN`    | —                 | Token `Bearer` do webhook (opcional)               |
+| `NOTIFY_TELEGRAM_BOT_TOKEN` | —               | Bot Telegram (ativado junto com o chat id)         |
+| `NOTIFY_TELEGRAM_CHAT_ID` | —                 | Chat id do Telegram (ativado junto com o token)    |
 | `PUBLIC_URL`              | —                 | URL pública para o Swagger, ex.: `https://whatsappscheduler.shardweb.app` |
 
 > `HOST` não precisa ser definido: o default `0.0.0.0` é o correto para a plataforma. As variáveis do painel têm prioridade sobre qualquer `.env` — o `dotenv` não sobrescreve o que já existe no processo.
@@ -102,6 +107,14 @@ O disco persistente da plataforma é `/app`. Fixar caminhos absolutos evita surp
 2. Em **Configurações**, escaneie o QR Code com o número dedicado.
 3. Confirme em `/api/whatsapp/status` que a conexão está ativa.
 4. A sessão (QR) fica em `/app/storage/auth` e **persiste entre reinícios** — só escaneie de novo se o celular remover a sessão (`logged_out`).
+
+### Notificação de desconexão
+
+O health check da Shard Cloud só detecta processo cair ou estourar recurso; ele **não** percebe o WhatsApp desconectado (`/api/health` responde `ok` enquanto o banco estiver íntegro). Para ser avisado:
+
+- Configure `NOTIFY_WEBHOOK_URL` (n8n, Make, Slack, Discord) e/ou `NOTIFY_TELEGRAM_BOT_TOKEN` + `NOTIFY_TELEGRAM_CHAT_ID`. O app envia um alerta nas transições `connected`, `logged_out` e `error`.
+- Opcionalmente, use um monitor externo (Better Stack, Healthchecks.io) apontando para `GET /api/whatsapp/status` com Basic Auth e checagem de corpo `state != connected`.
+- Os alertas de recurso da plataforma (e-mail/Discord) cobrem RAM/CPU/rede, não o estado do WhatsApp.
 
 ## 6. Redeploy
 

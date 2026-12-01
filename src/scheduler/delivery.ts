@@ -21,6 +21,7 @@ export interface DeliveryServiceDeps {
   clock: Clock
   logger: LoggerLike
   maxAttempts: number
+  retryDelaysMs: number[]
 }
 
 export interface DeliveryService {
@@ -82,7 +83,7 @@ export function createDeliveryService(deps: DeliveryServiceDeps): DeliveryServic
 
       const retryOrFail = (message: string): Execution => {
         if (mode === 'scheduled' && canRetry(execution.attempt_count, deps.maxAttempts)) {
-          const delay = retryDelayMs(execution.attempt_count)
+          const delay = retryDelayMs(execution.attempt_count, deps.retryDelaysMs)
           const nextAttempt = new Date(deps.clock.now().getTime() + delay).toISOString()
 
           deps.executions.releaseForRetry(

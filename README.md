@@ -122,7 +122,14 @@ O `Caddyfile` faz proxy para `app:3000` e emite o certificado automaticamente. S
 | `SCHEDULER_TICK_SECONDS`              | `30`                           | Intervalo do loop                                  |
 | `SCHEDULER_CATCHUP_MINUTES`           | `60`                           | Janela máxima de recuperação após downtime         |
 | `SCHEDULER_MAX_ATTEMPTS`              | `3`                            | Tentativas para falhas seguras (ex.: desconectado) |
+| `SCHEDULER_RETRY_DELAYS_SECONDS`      | `60,300,900,1800,3600`         | Delays entre tentativas, em segundos              |
+| `NOTIFY_WEBHOOK_URL`                  | —                              | Webhook para alertar desconexão do WhatsApp        |
+| `NOTIFY_WEBHOOK_TOKEN`                | —                              | Token `Bearer` do webhook (opcional)               |
+| `NOTIFY_TELEGRAM_BOT_TOKEN`           | —                              | Token do bot Telegram (ativado com o chat id)      |
+| `NOTIFY_TELEGRAM_CHAT_ID`             | —                              | Chat id do Telegram (ativado com o token)          |
 | `WEB_DIST_PATH`                       | `./web/dist`                   | Build do frontend                                  |
+
+> Com `SCHEDULER_MAX_ATTEMPTS=3` (padrão), apenas os dois primeiros delays são aplicados; defina `5` para aproveitar toda a janela de `SCHEDULER_RETRY_DELAYS_SECONDS`.
 
 O processo **não sobe** se as variáveis forem inválidas ou se usuário/senha estiverem ausentes. A senha precisa ter pelo menos 8 caracteres e não pode ser o valor de exemplo.
 

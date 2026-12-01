@@ -26,6 +26,7 @@ export interface SchedulerDeps {
   clock: Clock
   logger: LoggerLike
   config: SchedulerConfig
+  isConnected: () => boolean
 }
 
 export interface TickResult {
@@ -99,6 +100,14 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
       }
 
       let delivered = 0
+
+      // Enquanto o WhatsApp estiver desconectado, não despachamos: as execuções
+      // permanecem PENDING (sem consumir tentativa) e serão enviadas quando a
+      // conexão voltar.
+      if (!deps.isConnected()) {
+        logger.debug('WhatsApp is not connected; skipping delivery dispatch')
+        return { slots_created: slotsCreated, delivered: 0 }
+      }
 
       for (let index = 0; index < deps.config.maxDuePerTick; index += 1) {
         const due = deps.executions.findNextDue(deps.clock.now().toISOString())

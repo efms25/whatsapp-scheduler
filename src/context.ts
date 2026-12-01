@@ -9,6 +9,7 @@ import { createExecutionsRepository } from './modules/executions/executions.repo
 import { createExecutionsService } from './modules/executions/executions.service.js'
 import { createMessagesRepository } from './modules/messages/messages.repository.js'
 import { createMessagesService } from './modules/messages/messages.service.js'
+import { createNotificationService } from './modules/notifications/notifications.service.js'
 import { createSchedulesRepository } from './modules/schedules/schedules.repository.js'
 import { createSchedulesService } from './modules/schedules/schedules.service.js'
 import { createSettingsRepository } from './modules/settings/settings.repository.js'
@@ -76,6 +77,23 @@ export async function createContext(env: Env, options: CreateContextOptions): Pr
       logLevel: env.WHATSAPP_LOG_LEVEL,
     })
 
+  const notifier = createNotificationService({
+    logger,
+    channels: {
+      webhookUrl: env.NOTIFY_WEBHOOK_URL,
+      webhookToken: env.NOTIFY_WEBHOOK_TOKEN,
+      telegramBotToken: env.NOTIFY_TELEGRAM_BOT_TOKEN,
+      telegramChatId: env.NOTIFY_TELEGRAM_CHAT_ID,
+      publicUrl: env.PUBLIC_URL,
+    },
+  })
+
+  if (Boolean(env.NOTIFY_TELEGRAM_BOT_TOKEN) !== Boolean(env.NOTIFY_TELEGRAM_CHAT_ID)) {
+    logger.warn(
+      'NOTIFY_TELEGRAM_BOT_TOKEN e NOTIFY_TELEGRAM_CHAT_ID devem ser definidos juntos; Telegram desativado',
+    )
+  }
+
   const recovered = repos.executions.recoverStaleProcessing(clock.now().toISOString())
   if (recovered > 0) {
     logger.warn(
@@ -93,6 +111,7 @@ export async function createContext(env: Env, options: CreateContextOptions): Pr
     clock,
     logger,
     maxAttempts: env.SCHEDULER_MAX_ATTEMPTS,
+    retryDelaysMs: env.SCHEDULER_RETRY_DELAYS_SECONDS,
   })
 
   const scheduler = createScheduler({
@@ -108,6 +127,7 @@ export async function createContext(env: Env, options: CreateContextOptions): Pr
       catchupMinutes: env.SCHEDULER_CATCHUP_MINUTES,
       maxDuePerTick: 25,
     },
+    isConnected: () => provider.getStatus().state === 'connected',
   })
 
   const whatsapp = createWhatsAppService({
@@ -157,6 +177,10 @@ export async function createContext(env: Env, options: CreateContextOptions): Pr
     }
   })
 
+  const unsubscribeNotification = provider.onStateChange((status) => {
+    void notifier.notifyStatusChange(status)
+  })
+
   const unsubscribeDelivery = provider.onDelivery((update) => {
     repos.executions.updateDeliveryByWhatsAppId(
       update.message_id,
@@ -192,6 +216,7 @@ export async function createContext(env: Env, options: CreateContextOptions): Pr
 
     await scheduler.stop()
     unsubscribeState()
+    unsubscribeNotification()
     unsubscribeDelivery()
     await provider.stop()
     db.close()
