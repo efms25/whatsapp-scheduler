@@ -37,6 +37,8 @@ Sistema self-hosted para **agendar e enviar mensagens de texto, imagem e áudio 
 2. Atualize o pin no `package.json` e rode `npm install`.
 3. Teste conexão, QR, listagem de grupos e envio dos três tipos de mensagem em um número de teste.
 
+> **Workaround na camada da aplicação:** o rc14 (e o 7.0.0 estável) não confirmam stanzas `<status>` de topo, o que pode derrubar a conexão a cada ~50 min (`stream:error` com `ack class="status"`). O provider faz esse ack automaticamente, sem patch em `node_modules`.
+
 A alternativa estável/legada é `6.7.24`, mas ela puxa `libsignal` direto do GitHub e não inclui as mudanças de LID do 7.x — por isso não é o padrão.
 
 A sessão é gravada com `useMultiFileAuthState` no volume `auth` (arquivos privados). Não edite/remova arquivos manualmente: sem eles será necessário escanear um novo QR Code. O app roda em instância única; nunca compartilhe o mesmo `AUTH_PATH` entre processos.
@@ -294,16 +296,18 @@ docker compose start app
 
 ## Limitações e troubleshooting
 
-| Sintoma                              | Causa provável / solução                                                                    |
-| ------------------------------------ | ------------------------------------------------------------------------------------------- |
-| QR não aparece                       | Estado `connecting` ou erro de rede no VPS; veja logs e use **Reconectar**                  |
-| `logged_out`                         | Sessão removida pelo celular; clique em **Reconectar** para limpar a sessão e gerar novo QR |
-| Erro ao listar grupos                | Conta não conectada ou sem grupos; verifique `/api/whatsapp/status`                         |
-| Envio falha com “not connected”      | Execução agendada fica `PENDING` e tenta de novo; manual retorna falha                      |
-| Áudio não toca em todos os aparelhos | Formato não ideal; prefira OGG/Opus                                                         |
-| Mensagem duplicada                   | Não deve ocorrer por design; verifique se há duas instâncias rodando                        |
-| Horário errado                       | Confira `TIMEZONE`, o relógio/NTP do VPS e o timezone do agendamento                        |
-| `409` ao excluir mensagem            | Existem schedules ativos; desative-os ou use `force=true`                                   |
+| Sintoma                                       | Causa provável / solução                                                                                       |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Queda a cada ~50 min (`Stream Errored (ack)`) | `<status>` de topo não confirmado pelo Baileys rc14; o provider agora faz o ack. Atualize o deploy e reconecte |
+| Loop de `428`/`405`                           | Versão do WhatsApp Web obsoleta; o provider busca a versão atual automaticamente — veja os logs                |
+| QR não aparece                                | Estado `connecting` ou erro de rede no VPS; veja logs e use **Reconectar**                                     |
+| `logged_out`                                  | Sessão removida pelo celular; clique em **Reconectar** para limpar a sessão e gerar novo QR                    |
+| Erro ao listar grupos                         | Conta não conectada ou sem grupos; verifique `/api/whatsapp/status`                                            |
+| Envio falha com “not connected”               | Execução agendada fica `PENDING` e tenta de novo; manual retorna falha                                         |
+| Áudio não toca em todos os aparelhos          | Formato não ideal; prefira OGG/Opus                                                                            |
+| Mensagem duplicada                            | Não deve ocorrer por design; verifique se há duas instâncias rodando                                           |
+| Horário errado                                | Confira `TIMEZONE`, o relógio/NTP do VPS e o timezone do agendamento                                           |
+| `409` ao excluir mensagem                     | Existem schedules ativos; desative-os ou use `force=true`                                                      |
 
 ## Licença
 

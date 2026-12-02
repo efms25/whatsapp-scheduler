@@ -202,7 +202,11 @@ storage/                     # criado em runtime: db/, media/, auth/ (gitignored
 - **Keepalive:** o Baileys envia pings a cada 30 s e, se o servidor ficar sem responder por ~35 s, encerra o socket com `connectionLost`.
 - **Reconexão automática:** o provider agenda novas tentativas com backoff (2 s → 5 s → 15 s → 30 s → 60 s) sempre que a conexão fecha por queda de rede/timeout.
 - **Watchdog do provider:** a cada 60 s, se o status está `connected` mas o WebSocket está fechado, força uma reconexão (defesa em profundidade).
-- **Casos que exigem ação manual:** `logged_out`/`badSession` (sessão revogada no celular) e `connectionReplaced` (outra sessão WhatsApp Web no mesmo número) param e pedem novo QR/Reconectar. Ambos são logados em nível `warn`.
+- **Confirmação de `<status>`:** o Baileys rc14 não trata stanzas `<status>` de topo. O WhatsApp passou a entregar parte dos statuses dessa forma e, sem o ack, encerra o stream ~50 min depois com `stream:error` (`ack class="status"`), derrubando a conexão em loop. O provider registra `sock.ws.on('CB:status', ...)` e confirma a stanza com `sendMessageAck`.
+- **Erros de stream são transitórios:** o Baileys mapeia `stream:error` com filho `<ack>` para 500/`badSession`; o provider identifica esse caso (`isTransientDisconnect`) e reconecta automaticamente, em vez de entrar em `logged_out` e exigir novo QR.
+- **Versão do WhatsApp Web:** a cada conexão o provider tenta `fetchLatestWaWebVersion` e depois `fetchLatestBaileysVersion`, aceitando apenas `isLatest` e guardando a última versão boa como fallback. Isso evita loops de `428`/`405` causados por versão obsoleta.
+- **Diagnóstico de close:** o code/reason do WebSocket (ex.: `1006` = rede, `1000`/`1011` = servidor) é registrado em nível `debug`.
+- **Casos que exigem ação manual:** `logged_out`/`badSession` real (sessão revogada no celular) e `connectionReplaced` (outra sessão WhatsApp Web no mesmo número) param e pedem novo QR/Reconectar. Ambos são logados em nível `warn`.
 - **Notificação opcional:** com `NOTIFY_WEBHOOK_URL` e/ou `NOTIFY_TELEGRAM_BOT_TOKEN` + `NOTIFY_TELEGRAM_CHAT_ID`, o app envia um alerta (webhook POST e/ou mensagem no Telegram) nas transições `connected`, `logged_out` e `error`.
 
 > A persistência da sessão também depende do celular principal: se ele ficar offline por muito tempo, o WhatsApp pode desvincular os dispositivos conectados.

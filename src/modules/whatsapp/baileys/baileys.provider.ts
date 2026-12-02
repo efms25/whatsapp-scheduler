@@ -5,10 +5,13 @@ import makeWASocket, {
   Browsers,
   DisconnectReason,
   fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
   useMultiFileAuthState,
   type AnyMessageContent,
+  type BinaryNode,
   type ConnectionState,
   type GroupMetadata,
+  type WAVersion,
   type WASocket,
 } from '@whiskeysockets/baileys'
 import type { Boom } from '@hapi/boom'
@@ -30,10 +33,65 @@ const RECONNECT_DELAYS_MS = [2_000, 5_000, 15_000, 30_000, 60_000]
 const GROUPS_CACHE_TTL_MS = 60_000
 const GROUP_METADATA_TTL_MS = 5 * 60_000
 const WATCHDOG_INTERVAL_MS = 60_000
+const VERSION_FETCH_TIMEOUT_MS = 10_000
 
 interface CachedGroupMetadata {
   metadata: GroupMetadata
   cachedAt: number
+}
+
+/**
+ * Escolhe a versão do WhatsApp Web para a conexão.
+ *
+ * As fontes (web.whatsapp.com e o repositório do Baileys) podem falhar; nesse
+ * caso usamos a última versão conhecida, se houver. Sem isso, um fetch falho
+ * faria o Baileys usar a versão embutida no release, que pode estar obsoleta
+ * e causar loops de reconnect com 428/405.
+ */
+export function pickWaWebVersion(
+  results: ReadonlyArray<{ version: WAVersion; isLatest: boolean }>,
+  lastGood: WAVersion | null,
+): { version: WAVersion | null; lastGood: WAVersion | null } {
+  for (const result of results) {
+    if (result.isLatest) {
+      return { version: result.version, lastGood: result.version }
+    }
+  }
+
+  return { version: lastGood, lastGood }
+}
+
+/**
+ * Verifica se um erro de desconexão é transitório (deve reconectar) ou se
+ * indica sessão revogada (exige novo QR).
+ *
+ * O Baileys mapeia `stream:error` com filho `<ack>` para 500/badSession, o que
+ * inclui o erro de `<status>` não confirmado (issue #2858). Esse caso é
+ * transitório: a sessão continua válida e basta reconectar.
+ */
+export function isTransientDisconnect(error: unknown): boolean {
+  const boom = error as Boom | undefined
+  const data = boom?.data as { tag?: unknown } | undefined
+  const message = boom?.message ?? (error instanceof Error ? error.message : '')
+
+  return data?.tag === 'ack' || message.startsWith('Stream Errored')
+}
+
+/**
+ * Registra o handler que confirma stanzas `<status>` de topo.
+ *
+ * O Baileys rc14 (e o 7.0.0 estável) não trata essas stanzas. O WhatsApp
+ * passou a entregar parte dos statuses dessa forma e, sem o ack, encerra o
+ * stream ~50 min depois com `stream:error` (`ack class="status"`), derrubando
+ * a conexão em loop. `sendMessageAck` já monta o ack correto para `class:
+ * 'status'`. Ver https://github.com/WhiskeySockets/Baileys/issues/2858.
+ */
+export function registerStatusAckHandler(socket: WASocket, logger: LoggerLike): void {
+  socket.ws.on('CB:status', (node: BinaryNode) => {
+    void socket.sendMessageAck(node).catch((error: unknown) => {
+      logger.debug({ err: error }, 'failed to ack WhatsApp status stanza')
+    })
+  })
 }
 
 export interface BaileysProviderOptions {
@@ -55,6 +113,7 @@ export function createBaileysProvider(options: BaileysProviderOptions): WhatsApp
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null
   let qrDataUrl: string | null = null
   let watchdogTimer: ReturnType<typeof setInterval> | null = null
+  let lastGoodVersion: WAVersion | null = null
 
   let status: WhatsAppStatus = {
     state: 'idle',
@@ -148,6 +207,35 @@ export function createBaileysProvider(options: BaileysProviderOptions): WhatsApp
     mkdirSync(options.authPath, { recursive: true, mode: 0o700 })
   }
 
+  async function resolveWaWebVersion(): Promise<WAVersion | null> {
+    const results: Array<{ version: WAVersion; isLatest: boolean }> = []
+
+    // As funções de fetch nunca lançam: em falha elas retornam a versão
+    // embutida com isLatest:false. Por isso conferimos a flag, não o throw.
+    for (const fetchVersion of [fetchLatestWaWebVersion, fetchLatestBaileysVersion]) {
+      const result = await fetchVersion({ signal: AbortSignal.timeout(VERSION_FETCH_TIMEOUT_MS) })
+      results.push(result)
+
+      if (result.isLatest) break
+
+      logger.warn(
+        { err: result.error ?? null },
+        'failed to fetch current WhatsApp Web version; trying next source',
+      )
+    }
+
+    const picked = pickWaWebVersion(results, lastGoodVersion)
+    lastGoodVersion = picked.lastGood
+
+    if (!picked.version) {
+      logger.warn(
+        'could not fetch a current WhatsApp Web version; falling back to the Baileys bundled version',
+      )
+    }
+
+    return picked.version
+  }
+
   async function connect(): Promise<void> {
     if (stopped) return
     if (sock) return
@@ -158,16 +246,13 @@ export function createBaileysProvider(options: BaileysProviderOptions): WhatsApp
         mkdirSync(options.authPath, { recursive: true, mode: 0o700 })
 
         const { state, saveCreds } = await useMultiFileAuthState(options.authPath)
-        const versionInfo = await fetchLatestBaileysVersion().catch((error: unknown) => {
-          logger.warn({ err: error }, 'failed to fetch latest WhatsApp Web version')
-          return null
-        })
+        const version = await resolveWaWebVersion()
 
         if (stopped || sock) return
 
         const socket = makeWASocket({
           auth: state,
-          ...(versionInfo ? { version: versionInfo.version } : {}),
+          ...(version ? { version } : {}),
           browser: Browsers.ubuntu('WhatsApp Scheduler'),
           logger,
           markOnlineOnConnect: false,
@@ -217,6 +302,14 @@ export function createBaileysProvider(options: BaileysProviderOptions): WhatsApp
         socket.ev.on('group-participants.update', (event) => {
           groupMetadata.delete(event.id)
           groupsCache = null
+        })
+
+        registerStatusAckHandler(socket, logger)
+
+        // O Baileys descarta o code/reason do close; registrar aqui ajuda a
+        // distinguir queda de rede (1006) de fechamento do servidor (1000/1011).
+        socket.ws.on('close', (code: number, reason?: Buffer) => {
+          logger.debug({ code, reason: reason?.toString() }, 'WhatsApp WebSocket closed')
         })
       } catch (error) {
         logger.error({ err: error }, 'failed to create WhatsApp socket')
@@ -283,11 +376,15 @@ export function createBaileysProvider(options: BaileysProviderOptions): WhatsApp
       qrDataUrl = null
       sock = null
 
-      const statusCode = (update.lastDisconnect?.error as Boom | undefined)?.output?.statusCode
-      const reason =
-        update.lastDisconnect?.error?.message ?? 'WhatsApp connection closed unexpectedly'
+      const error = update.lastDisconnect?.error
+      const statusCode = (error as Boom | undefined)?.output?.statusCode
+      const reason = error?.message ?? 'WhatsApp connection closed unexpectedly'
+      const transient = isTransientDisconnect(error)
 
-      if (statusCode === DisconnectReason.loggedOut || statusCode === DisconnectReason.badSession) {
+      if (
+        !transient &&
+        (statusCode === DisconnectReason.loggedOut || statusCode === DisconnectReason.badSession)
+      ) {
         logger.warn(
           { statusCode },
           'WhatsApp session ended (logged out or bad session); manual reconnect required',
@@ -319,7 +416,12 @@ export function createBaileysProvider(options: BaileysProviderOptions): WhatsApp
         return
       }
 
-      logger.warn({ statusCode, reason }, 'WhatsApp connection closed; scheduling reconnect')
+      logger.warn(
+        { statusCode, reason, transient },
+        transient
+          ? 'WhatsApp stream error; scheduling reconnect'
+          : 'WhatsApp connection closed; scheduling reconnect',
+      )
       setStatus({ state: 'connecting', connected_at: null, last_error: reason })
       scheduleReconnect()
     }
