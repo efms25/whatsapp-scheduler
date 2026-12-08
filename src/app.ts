@@ -70,7 +70,9 @@ export async function createApp(env: Env, options: CreateAppOptions = {}): Promi
         // Swagger UI usa scripts/estilos inline; o painel é protegido por Basic Auth.
         scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'"],
         styleSrc: ["'self'", "'unsafe-inline'"],
-        imgSrc: ["'self'", 'data:'],
+        imgSrc: ["'self'", 'data:', 'blob:'],
+        // Prévia de arquivo local no formulário usa URL.createObjectURL (blob:).
+        mediaSrc: ["'self'", 'blob:', 'data:'],
         fontSrc: ["'self'", 'data:'],
         connectSrc: ["'self'"],
       },
